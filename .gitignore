@@ -10,3 +10,5 @@ takes/
 *.musicxml
 # never commit secrets
 .env
+build/
+dist/

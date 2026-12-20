@@ -9,7 +9,20 @@ Plug your guitar in over USB, play, and FretScribe writes down what you played:
 It handles single-note lines **and chords**, picks sensible strings and frets for the whole passage
 (it keeps your hand in one position instead of jumping around), and supports alternate tunings.
 
-## Setup (Windows)
+## Download
+
+Grab the latest build from [Releases](../../releases). No Python needed.
+
+- **Windows:** `FretScribe-<version>-windows-x64.exe`. The exe isn't code-signed, so SmartScreen may warn you. Click *More info → Run anyway*.
+- **Linux:** `FretScribe-<version>-linux-x64.run`. Make it executable, then run it:
+  ```sh
+  chmod +x FretScribe-*-linux-x64.run && ./FretScribe-*-linux-x64.run
+  ```
+  With no arguments it opens the GUI. The CLI commands below work too (`./FretScribe-….run devices`).
+
+The first launch takes a few seconds while it unpacks.
+
+## Run from source (Windows)
 
 1. Install Python 3.10+ from [python.org](https://www.python.org/downloads/). Keep the default "tcl/tk" option ticked.
 2. Double-click **`install.bat`**. It makes a local `.venv` and installs everything.
@@ -43,6 +56,13 @@ python -m fretscribe devices                      :: find your interface's index
 python -m fretscribe record -d 12 -c 1 --bpm 90   :: press Enter to stop
 python -m fretscribe transcribe take.wav --mode mono --tuning drop-d
 ```
+
+## Releasing
+
+Publish a GitHub release and `.github/workflows/release.yml` runs the tests, builds both binaries
+with PyInstaller (`fretscribe.spec`) and attaches them to the release. To try a build without
+releasing, open **Actions → Build release binaries → Run workflow**. The binaries show up as
+workflow artifacts.
 
 ## Development
 

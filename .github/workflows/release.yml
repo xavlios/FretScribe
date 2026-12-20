@@ -1,0 +1,80 @@
+name: Build release binaries
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:  # manual test build: binaries land as workflow artifacts instead
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            binary: dist/FretScribe.exe
+            asset: windows-x64.exe
+          - os: ubuntu-22.04  # older glibc, so the binary runs on more distros
+            binary: dist/FretScribe
+            asset: linux-x64.run
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write  # upload assets to the release
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: System audio library (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libportaudio2
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+          pip install --no-deps basic-pitch==0.4.0
+          pip install pyinstaller
+
+      - name: Test
+        run: python -m pytest tests -q
+
+      - name: Build
+        run: pyinstaller -y fretscribe.spec
+
+      - name: Smoke test binary
+        run: ${{ matrix.binary }} devices  # loads PortAudio from inside the bundle
+
+      - name: Name asset
+        env:
+          TAG: ${{ github.event.release.tag_name || github.sha }}
+          SRC: ${{ matrix.binary }}
+          SUFFIX: ${{ matrix.asset }}
+        run: |
+          OUT="FretScribe-${TAG}-${SUFFIX}"
+          cp "$SRC" "$OUT"
+          chmod +x "$OUT"
+          echo "OUT=$OUT" >> "$GITHUB_ENV"
+
+      - name: Attach to release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" "$OUT" --clobber
+
+      - name: Upload artifact (manual runs)
+        if: github.event_name != 'release'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.OUT }}
+          path: ${{ env.OUT }}

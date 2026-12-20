@@ -35,22 +35,23 @@ def transcribe(signal, samplerate, mode="poly", sensitivity=0.5, min_note_ms=60)
 
 
 def _drop_octave_ghosts(notes, window=0.05, ratio=0.65):
-    """A single plucked note's 2nd harmonic often comes back as a quiet note an octave up.
-    Only filtered when it's the lone pair, so real chords (which contain octaves) are left alone."""
+    """A plucked note's overtones often come back as a quiet note an octave (or octave+5th) up,
+    either at the attack or re-detected while the note rings. Such a note is dropped only when it
+    starts on its own (or with just its root), so real chords, which contain octaves, are left alone."""
     notes = sorted(notes, key=lambda n: n.start)
-    groups, out = [], []
-    for n in notes:
-        if groups and n.start - groups[-1][0].start <= window:
-            groups[-1].append(n)
-        else:
-            groups.append([n])
-    for g in groups:
-        if len(g) == 2:
-            lo, hi = sorted(g, key=lambda n: n.midi)
-            if hi.midi - lo.midi in (12, 19, 24) and hi.velocity < ratio * lo.velocity:
-                g = [lo]
-        out += g
-    return out
+    keep = []
+    for hi in notes:
+        group = [n for n in notes if abs(n.start - hi.start) <= window]
+        ghost = False
+        for lo in notes:
+            if (hi.midi - lo.midi in (12, 19, 24) and hi.velocity < ratio * lo.velocity
+                    and lo.start - window <= hi.start < lo.end           # lo is sounding
+                    and all(n is hi or n is lo for n in group)):          # hi isn't part of a chord attack
+                ghost = True
+                break
+        if not ghost:
+            keep.append(hi)
+    return keep
 
 
 def _poly(signal, sr, sensitivity, min_note_ms):

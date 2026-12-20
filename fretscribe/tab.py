@@ -31,14 +31,17 @@ class Event:
     notes: list = field(default_factory=list)  # TabNote
 
 
-def quantize(notes, bpm, chord_window=0.05):
-    """Group notes into events on a 16th grid. Time zero = first note onset."""
-    if not notes:
-        return []
+def quantize(notes, bpm, chord_window=0.05, beat_one=None):
+    """Group notes into events on a 16th grid.
+    beat_one: time (s) of the first downbeat, known when a metronome was used; otherwise the first note."""
     if not 20 <= bpm <= 400:
         raise ValueError("bpm must be between 20 and 400")
     slot_s = 60.0 / bpm / SLOTS_PER_BEAT
-    t0 = notes[0].start
+    if beat_one is not None:  # drop anything played during the count-in
+        notes = [n for n in notes if n.start >= beat_one - slot_s / 2]
+    if not notes:
+        return []
+    t0 = notes[0].start if beat_one is None else beat_one
     groups = []
     for n in notes:  # notes are sorted by start
         if groups and n.start - groups[-1][0].start <= chord_window:
@@ -48,7 +51,7 @@ def quantize(notes, bpm, chord_window=0.05):
 
     events, last_slot = [], -1
     for g in groups:
-        slot = max(round((g[0].start - t0) / slot_s), last_slot + 1)  # never stack two events on one slot
+        slot = max(round((g[0].start - t0) / slot_s), last_slot + 1, 0)  # never stack two events on one slot
         end = max(n.end for n in g)
         length = max(1, round((end - g[0].start) / slot_s))
         events.append((slot, length, g))
@@ -149,5 +152,5 @@ def assign_frets(events, tuning="standard", max_fret=22):
     return out
 
 
-def build_tab(notes, bpm, tuning="standard", max_fret=22):
-    return assign_frets(quantize(notes, bpm), tuning, max_fret)
+def build_tab(notes, bpm, tuning="standard", max_fret=22, beat_one=None):
+    return assign_frets(quantize(notes, bpm, beat_one=beat_one), tuning, max_fret)

@@ -18,11 +18,11 @@ def _add_transcribe_opts(p):
     p.add_argument("-o", "--out", help="output path without extension")
 
 
-def _run(signal, sr, args, default_base):
+def _run(signal, sr, args, default_base, beat_one=None):
     written, ascii_tab, bpm, count = process(
         signal, sr, args.out or default_base, mode=args.mode, bpm=args.bpm, tuning=args.tuning,
         sensitivity=args.sensitivity, beats_per_measure=args.beats,
-        formats=[f.strip() for f in args.formats.split(",") if f.strip()],
+        formats=[f.strip() for f in args.formats.split(",") if f.strip()], beat_one=beat_one,
     )
     print(ascii_tab)
     print(f"{count} notes at {bpm:.0f} BPM")
@@ -40,6 +40,8 @@ def main(argv=None):
     rec.add_argument("-d", "--device", type=int, help="input device index from `fretscribe devices`")
     rec.add_argument("-c", "--channel", type=int, default=1, help="input channel the guitar is on (1-based)")
     rec.add_argument("--no-transcribe", action="store_true", help="only save the WAV")
+    rec.add_argument("--click", action="store_true", help="metronome at --bpm with a 1-bar count-in")
+    rec.add_argument("--no-count-in", action="store_true", help="with --click: start clicking without a count-in bar")
     _add_transcribe_opts(rec)
 
     tr = sub.add_parser("transcribe", help="transcribe an existing recording")
@@ -55,8 +57,13 @@ def main(argv=None):
             for i, name, ch, api in list_input_devices():
                 print(f"[{i:>3}] {name}  ({ch} in, {api})")
         elif args.cmd == "record":
-            from .audio import Recorder, save_wav
-            r = Recorder(args.device, args.channel)
+            from .audio import Metronome, Recorder, save_wav
+            met = None
+            if args.click:
+                if not args.bpm:
+                    raise ValueError("--click needs --bpm")
+                met = Metronome(args.bpm, args.beats, count_in=not args.no_count_in)
+            r = Recorder(args.device, args.channel, metronome=met)
             r.start()
             input("Recording... press Enter to stop.")
             sig = r.stop()
@@ -66,7 +73,7 @@ def main(argv=None):
             print(f"  wrote {base.with_suffix('.wav')}  ({len(sig) / r.samplerate:.1f}s)")
             if not args.no_transcribe:
                 args.out = str(base)
-                _run(sig, r.samplerate, args, base)
+                _run(sig, r.samplerate, args, base, r.beat_one)
         elif args.cmd == "transcribe":
             from .audio import load_audio
             src = Path(args.audio)

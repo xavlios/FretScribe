@@ -1,5 +1,9 @@
 """Desktop app: pick your USB input, hit Record, play, hit Stop, get tab."""
 import os
+import queue
+import shutil
+import subprocess
+import sys
 import threading
 import tkinter as tk
 from datetime import datetime
@@ -13,6 +17,27 @@ from .pipeline import process
 from .tab import TUNINGS
 
 DEFAULT_OUT = Path.home() / "Documents" / "FretScribe"
+
+
+def find_musescore():
+    """Path to a MuseScore executable, or None."""
+    for name in ("MuseScore4", "mscore4portable", "musescore4", "MuseScore3", "mscore", "musescore"):
+        if shutil.which(name):
+            return shutil.which(name)
+    for root in filter(None, (os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)"))):
+        for ver in ("4", "3"):
+            exe = Path(root) / f"MuseScore {ver}" / "bin" / f"MuseScore{ver}.exe"
+            if exe.is_file():
+                return str(exe)
+    return None
+
+
+def open_path(path):
+    """Open a file or folder with the system's default app."""
+    if hasattr(os, "startfile"):
+        os.startfile(path)
+    else:
+        subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(path)])
 
 
 class App:
@@ -30,6 +55,9 @@ class App:
         self.level = 0.0
         self.pitch = None
         self.out_dir = DEFAULT_OUT
+        self.last_take = None  # (signal, samplerate, out_base, beat_one) for Re-transcribe
+        self.last_xml = None
+        self._results = queue.Queue()  # worker thread -> UI thread (Tk isn't thread-safe)
 
         top = ttk.Frame(root, padding=8)
         top.pack(fill="x")
@@ -59,6 +87,10 @@ class App:
         ttk.Label(top, text="Sensitivity").grid(row=2, column=0, sticky="w", pady=(6, 0))
         self.sens_var = tk.DoubleVar(value=0.5)
         ttk.Scale(top, from_=0, to=1, variable=self.sens_var).grid(row=2, column=1, sticky="we", padx=4, pady=(6, 0))
+        self.click_var = tk.BooleanVar(value=False)
+        ttk.Checkbutton(top, text="Metronome", variable=self.click_var).grid(row=2, column=2, columnspan=2, sticky="w", padx=4, pady=(6, 0))
+        self.countin_var = tk.BooleanVar(value=True)
+        ttk.Checkbutton(top, text="1-bar count-in", variable=self.countin_var).grid(row=2, column=5, columnspan=2, sticky="w", padx=(12, 0), pady=(6, 0))
         top.columnconfigure(1, weight=1)
 
         bar = ttk.Frame(root, padding=(8, 0))
@@ -73,6 +105,18 @@ class App:
         self.note_lbl.pack(side="right")
         self.meter = ttk.Progressbar(bar, length=160, maximum=1.0)
         self.meter.pack(side="right", padx=8)
+
+        tools = ttk.Frame(root, padding=(8, 6, 8, 0))
+        tools.pack(fill="x")
+        self.retx_btn = ttk.Button(tools, text="⟳ Re-transcribe", command=self.retranscribe, state="disabled")
+        self.retx_btn.pack(side="left")
+        ttk.Label(tools, text="Change BPM, tuning, mode or sensitivity, then redo the last take", foreground="gray").pack(side="left", padx=8)
+        self.clear_btn = ttk.Button(tools, text="Clear", command=self.clear, state="disabled")
+        self.clear_btn.pack(side="right")
+        self.muse_btn = ttk.Button(tools, text="Open in MuseScore", command=self.open_musescore, state="disabled")
+        self.muse_btn.pack(side="right", padx=6)
+        self.copy_btn = ttk.Button(tools, text="Copy tab", command=self.copy_tab, state="disabled")
+        self.copy_btn.pack(side="right")
 
         self.text = tk.Text(root, font=("Consolas", 11), wrap="none", height=20)
         self.text.pack(fill="both", expand=True, padx=8, pady=8)
@@ -111,6 +155,8 @@ class App:
                 raise ValueError("BPM must be a number")
             if not 20 <= bpm <= 400:
                 raise ValueError("BPM must be between 20 and 400")
+        if self.click_var.get() and bpm is None:
+            raise ValueError("Type a BPM to use the metronome.")
         return dict(mode=self.mode_var.get(), bpm=bpm, tuning=self.tuning_var.get(),
                     sensitivity=float(self.sens_var.get()))
 
@@ -122,19 +168,21 @@ class App:
 
     def show_files(self):
         self.out_dir.mkdir(parents=True, exist_ok=True)
-        if hasattr(os, "startfile"):
-            os.startfile(self.out_dir)
-        else:
-            messagebox.showinfo("FretScribe", str(self.out_dir))
+        open_path(self.out_dir)
 
     # ---- recording
     def toggle_record(self):
         try:
             if self.recorder is None:
-                self.recorder = audio.Recorder(self._device_index(), int(self.channel_var.get()), on_block=self._on_block)
+                opts = self._opts()
+                met = None
+                if self.click_var.get():
+                    met = audio.Metronome(opts["bpm"], 4, count_in=self.countin_var.get())
+                self.recorder = audio.Recorder(self._device_index(), int(self.channel_var.get()),
+                                               on_block=self._on_block, metronome=met)
                 self.recorder.start()
                 self.rec_btn.config(text="■ Stop")
-                self.set_status("Recording… play now.")
+                self.set_status("Count-in… start on beat 1 of the next bar." if met and met.count_in_beats else "Recording… play now.")
             else:
                 rec, self.recorder = self.recorder, None
                 signal = rec.stop()
@@ -146,7 +194,7 @@ class App:
                 base = self.out_dir / datetime.now().strftime("take_%Y%m%d_%H%M%S")
                 base.parent.mkdir(parents=True, exist_ok=True)
                 audio.save_wav(base.with_suffix(".wav"), signal, rec.samplerate)
-                self._transcribe_async(signal, rec.samplerate, base)
+                self._transcribe_async(signal, rec.samplerate, base, rec.beat_one)
         except (ValueError, OSError) as e:
             self.recorder = None
             self.rec_btn.config(text="● Record")
@@ -160,6 +208,8 @@ class App:
         self.meter["value"] = self.level
         p = self.pitch
         self.note_lbl.config(text=f"{p[0]} {p[1]:+d}¢" if p else "—")
+        while not self._results.empty():
+            self._show(*self._results.get())
         self.root.after(80, self._tick)
 
     # ---- transcription
@@ -174,31 +224,71 @@ class App:
             return
         self._transcribe_async(signal, sr, self.out_dir / Path(path).stem)
 
-    def _transcribe_async(self, signal, sr, base):
+    def retranscribe(self):
+        if self.last_take:
+            self._transcribe_async(*self.last_take)
+
+    def _transcribe_async(self, signal, sr, base, beat_one=None):
         try:
             opts = self._opts()
         except ValueError as e:
             messagebox.showerror("FretScribe", str(e))
             return
+        self.last_take = (signal, sr, base, beat_one)
         self.set_status("Transcribing…")
-        self.rec_btn.state(["disabled"])
+        for b in (self.rec_btn, self.retx_btn):
+            b.state(["disabled"])
 
         def work():
             try:
-                written, tab, bpm, n = process(signal, sr, base, **opts)
+                written, tab, bpm, n = process(signal, sr, base, beat_one=beat_one, **opts)
                 msg = f"{n} notes at {bpm:.0f} BPM → " + ", ".join(p.name for p in written)
-                self.root.after(0, self._show, tab, msg)
+                xml = next((p for p in written if p.suffix == ".musicxml"), None)
+                self._results.put((tab, msg, xml))
             except Exception as e:  # surface anything to the user instead of a silent dead thread
-                self.root.after(0, self._show, "", f"Transcription failed: {e}")
+                self._results.put(("", f"Transcription failed: {e}", None))
 
         threading.Thread(target=work, daemon=True).start()
 
-    def _show(self, tab, msg):
-        self.rec_btn.state(["!disabled"])
+    def _show(self, tab, msg, xml):
+        for b in (self.rec_btn, self.retx_btn):
+            b.state(["!disabled"])
         if tab:
             self.text.delete("1.0", "end")
             self.text.insert("1.0", tab)
+            self.last_xml = xml
+            for b in (self.copy_btn, self.clear_btn):
+                b.state(["!disabled"])
+            self.muse_btn.state(["!disabled"] if xml else ["disabled"])
         self.set_status(msg)
+
+    # ---- output tools
+    def copy_tab(self):
+        self.root.clipboard_clear()
+        self.root.clipboard_append(self.text.get("1.0", "end-1c"))
+        self.set_status("Tab copied to clipboard.")
+
+    def open_musescore(self):
+        if not (self.last_xml and self.last_xml.is_file()):
+            messagebox.showerror("FretScribe", "No MusicXML file for this take.")
+            return
+        exe = find_musescore()
+        try:
+            if exe:
+                subprocess.Popen([exe, str(self.last_xml)])
+            else:  # whatever is set to open .musicxml files
+                open_path(self.last_xml)
+        except OSError:
+            messagebox.showerror("FretScribe", "Couldn't find MuseScore. Get it free at musescore.org, "
+                                 f"then open:\n{self.last_xml}")
+
+    def clear(self):
+        """Clears the view only; your saved files and Re-transcribe are kept."""
+        self.text.delete("1.0", "end")
+        self.last_xml = None
+        for b in (self.copy_btn, self.clear_btn, self.muse_btn):
+            b.state(["disabled"])
+        self.set_status(f"Output: {self.out_dir}")
 
     def set_status(self, msg):
         self.status.config(text=msg)

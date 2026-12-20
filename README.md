@@ -34,9 +34,19 @@ The first launch takes a few seconds while it unpacks.
 
 1. **Input**: pick your USB interface (FretScribe preselects anything that looks like one). Press ↻ if you plugged it in after opening.
 2. **Channel**: the input your guitar cable is in (Input 1 / Input 2 on the interface).
-3. Hit **● Record** and play. The big label is a live tuner, so tune up first. The bar is your input level. Keep peaks below the end.
-4. Hit **■ Stop**. The take is saved as WAV and transcribed, and the tab appears in the window.
-5. **Show files** opens the output folder (default `Documents\FretScribe`).
+3. *Optional:* type your BPM and tick **Metronome**. You get a click on every beat, and with **1-bar count-in**
+   a bar of clicks before you start. Barlines then line up with the click exactly, even if you start on an off-beat or after a rest.
+   The click plays through your default audio output, so set it to your interface's headphones if that's where you listen.
+4. Hit **● Record** and play. The big label is a live tuner, so tune up first. The bar is your input level. Keep peaks below the end.
+5. Hit **■ Stop**. The take is saved as WAV and transcribed, and the tab appears in the window.
+6. **Show files** opens the output folder (default `Documents\FretScribe`).
+
+Under the controls:
+
+- **⟳ Re-transcribe**: wrong BPM, tuning or too many ghost notes? Change the setting and redo the last take without playing it again.
+- **Copy tab**: puts the tab on your clipboard, ready to paste into Discord, a forum or a text file.
+- **Open in MuseScore**: opens the take's MusicXML in MuseScore 4 or 3 (or whatever app opens `.musicxml` files).
+- **Clear**: empties the tab view. Your saved files and Re-transcribe aren't affected.
 
 You can also **Open audio file…** to transcribe something you recorded before.
 
@@ -56,6 +66,7 @@ without clipping, and start playing on the downbeat, because the first note you 
 .venv\Scripts\activate
 python -m fretscribe devices                      :: find your interface's index
 python -m fretscribe record -d 12 -c 1 --bpm 90   :: press Enter to stop
+python -m fretscribe record -d 12 --bpm 90 --click :: with metronome + 1-bar count-in
 python -m fretscribe transcribe take.wav --mode mono --tuning drop-d
 ```
 
@@ -87,6 +98,7 @@ fretscribe/
 
 ## Limits
 
+- Opening an old recording with *Open audio file…* uses the first note as beat 1 (the metronome timing isn't stored in the WAV).
 - Barlines assume one steady tempo. Rubato or tempo changes will drift.
 - Shortest note value is a 16th. Triplets and tuplets get rounded to the grid.
 - Bends, slides, hammer-ons and vibrato aren't notated yet. They come out as plain notes.

@@ -72,3 +72,37 @@ def test_chord_uses_distinct_strings():
     (ev,) = build_tab(notes, 120)
     assert sorted(n.string for n in ev.notes) == list(range(6))
     assert all(TUNINGS["standard"][n.string] + n.fret == n.midi for n in ev.notes)
+
+
+def test_beat_one_keeps_leading_rest_and_drops_count_in(tmp_path):
+    from fretscribe.tab import quantize
+    beat = 0.6  # 100 BPM
+    notes = [Note(0.3, 0.5, 40, 90),                         # noodling during the count-in
+             Note(2.4 + beat, 2.4 + 2 * beat, 52, 90),        # first real note on beat 2
+             Note(2.4 + 2 * beat, 2.4 + 3 * beat, 55, 90)]
+    events = quantize(notes, 100, beat_one=2.4)
+    assert [e.slot for e in events] == [4, 8]
+    assert [n.midi for e in events for n in e.notes] == [52, 55]
+    # without beat_one the first note becomes beat 1 (old behaviour)
+    assert quantize(notes, 100)[0].slot == 0
+
+
+def test_pipeline_with_beat_one_starts_with_rest(tmp_path):
+    import music21
+    pad = np.zeros(int(SR * 3.0), np.float32)  # 2.4s count-in + one beat of rest
+    sig = np.concatenate([pad, song(MELODY)])
+    process(sig, SR, tmp_path / "b", mode="mono", bpm=100, beat_one=2.4)
+    s = music21.converter.parse(tmp_path / "b.musicxml")
+    first = s.flatten().notesAndRests[0]
+    assert first.isRest and first.quarterLength == 1.0, first
+
+
+def test_octave_ghost_filter():
+    from fretscribe.transcribe import _drop_octave_ghosts
+    a3 = Note(4.19, 4.81, 57, 93)
+    kept = _drop_octave_ghosts([a3, Note(4.19, 4.36, 69, 52), Note(4.65, 4.73, 69, 43)])
+    assert kept == [a3]  # attack ghost and ring ghost both gone
+    em = [Note(4.2, 5, m, v) for m, v in [(40, 81), (47, 95), (52, 40), (55, 72), (59, 53), (64, 60)]]
+    assert len(_drop_octave_ghosts(em)) == 6  # chord octaves survive
+    loud = Note(5.0, 5.5, 69, 90)
+    assert loud in _drop_octave_ghosts([Note(4.9, 5.6, 57, 93), loud])  # a played octave survives

@@ -9,8 +9,9 @@ FORMATS = ("txt", "musicxml", "mid")
 
 
 def process(signal, samplerate, out_base, mode="poly", bpm=None, tuning="standard",
-            sensitivity=0.5, beats_per_measure=4, formats=FORMATS, max_fret=22):
-    """Returns (written_paths, ascii_tab, bpm_used, note_count)."""
+            sensitivity=0.5, beats_per_measure=4, formats=FORMATS, max_fret=22, beat_one=None):
+    """beat_one: seconds into the audio where bar 1 starts (from the metronome); None = first note."""
+    # Returns (written_paths, ascii_tab, bpm_used, note_count).
     if tuning not in TUNINGS:
         raise ValueError(f"Unknown tuning '{tuning}'. Options: {', '.join(TUNINGS)}")
     if mode not in ("poly", "mono"):
@@ -25,7 +26,7 @@ def process(signal, samplerate, out_base, mode="poly", bpm=None, tuning="standar
 
     notes = transcribe(signal, samplerate, mode=mode, sensitivity=sensitivity)
     bpm = float(bpm) if bpm else estimate_bpm(signal, samplerate)
-    events = build_tab(notes, bpm, tuning, max_fret)
+    events = build_tab(notes, bpm, tuning, max_fret, beat_one)
     title = out_base.stem
     ascii_tab = export.to_ascii(events, tuning, beats_per_measure, title=title)
 
@@ -40,6 +41,6 @@ def process(signal, samplerate, out_base, mode="poly", bpm=None, tuning="standar
         written.append(p)
     if "mid" in formats and notes:
         p = out_base.with_suffix(".mid")
-        export.write_midi(p, notes, bpm)
+        export.write_midi(p, notes, bpm, start=beat_one)
         written.append(p)
     return written, ascii_tab, bpm, len(notes)

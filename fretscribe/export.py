@@ -137,12 +137,14 @@ def to_musicxml(events, bpm, tuning="standard", beats_per_measure=4, title="Fret
     return "\n".join(out)
 
 
-def write_midi(path, notes, bpm, program=27):
-    """Unquantized, so it keeps your actual feel. program 27 = Electric Guitar (clean), 0-based."""
+def write_midi(path, notes, bpm, program=27, start=None):
+    """Unquantized, so it keeps your actual feel. program 27 = Electric Guitar (clean), 0-based.
+    start: time of bar 1 (metronome takes); defaults to the first note."""
     import mido
     ppq = 480
-    t0 = notes[0].start if notes else 0.0
-    tick = lambda s: int(round((s - t0) * bpm / 60.0 * ppq))
+    t0 = start if start is not None else (notes[0].start if notes else 0.0)
+    notes = [n for n in notes if n.start >= t0 - 0.05]  # same slack as the tab: a hair early is still on beat
+    tick = lambda s: max(0, int(round((s - t0) * bpm / 60.0 * ppq)))
     msgs = []
     for n in notes:
         msgs.append((tick(n.start), 1, mido.Message("note_on", note=n.midi, velocity=n.velocity)))

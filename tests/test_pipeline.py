@@ -88,13 +88,11 @@ def test_beat_one_keeps_leading_rest_and_drops_count_in(tmp_path):
 
 
 def test_pipeline_with_beat_one_starts_with_rest(tmp_path):
-    import music21
     pad = np.zeros(int(SR * 3.0), np.float32)  # 2.4s count-in + one beat of rest
     sig = np.concatenate([pad, song(MELODY)])
     process(sig, SR, tmp_path / "b", mode="mono", bpm=100, beat_one=2.4)
-    s = music21.converter.parse(tmp_path / "b.musicxml")
-    first = s.flatten().notesAndRests[0]
-    assert first.isRest and first.quarterLength == 1.0, first
+    first = ET.parse(tmp_path / "b.musicxml").find(".//measure/note")
+    assert first.find("rest") is not None and first.findtext("duration") == "4", ET.tostring(first)  # 4 = one beat
 
 
 def test_octave_ghost_filter():

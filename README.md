@@ -1,3 +1,5 @@
+<img src="fretscribe/assets/icon.png" width="96" align="right" alt="">
+
 # FretScribe
 
 Plug your guitar in over USB, play, and FretScribe writes down what you played:

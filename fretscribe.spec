@@ -4,7 +4,7 @@
 import sys
 from PyInstaller.utils.hooks import collect_all
 
-datas, binaries, hidden = [], [], ["pkg_resources", "sklearn.utils._typedefs"]
+datas, binaries, hidden = [("fretscribe/assets/icon.png", "fretscribe/assets")], [], ["pkg_resources", "sklearn.utils._typedefs"]
 for pkg in ("basic_pitch", "onnxruntime", "librosa", "resampy"):
     d, b, h = collect_all(pkg)
     datas += d; binaries += b; hidden += h
@@ -20,4 +20,5 @@ exe = EXE(
     pyz, a.scripts, a.binaries, a.datas, name="FretScribe",
     console=sys.platform != "win32",  # Windows: plain GUI app, no console window
     upx=False,
+    icon="fretscribe/assets/icon.ico",  # Windows exe icon (ignored on Linux)
 )

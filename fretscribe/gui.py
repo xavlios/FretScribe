@@ -21,6 +21,11 @@ class App:
         root.title("FretScribe")
         root.geometry("980x640")
         root.minsize(760, 480)
+        try:
+            self._icon = tk.PhotoImage(file=Path(__file__).parent / "assets" / "icon.png")
+            root.iconphoto(True, self._icon)
+        except tk.TclError:
+            pass  # cosmetic; old Tk builds without PNG support
         self.recorder = None
         self.level = 0.0
         self.pitch = None

@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+# your recordings and outputs
+takes/
+*.wav
+*.flac
+*.mid
+*.musicxml
+# never commit secrets
+.env
